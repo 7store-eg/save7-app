@@ -3,3 +3,4 @@ uvicorn
 yt-dlp[default]
 httpx
 curl_cffi
+psycopg[binary]
