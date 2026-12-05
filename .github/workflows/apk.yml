@@ -56,7 +56,9 @@ jobs:
           }
           JSON
           mkdir -p ~/.bubblewrap
-          printf '{"jdkPath":"%s","androidSdkPath":"%s"}' "$JAVA_HOME" "$ANDROID_SDK_ROOT" > ~/.bubblewrap/config.json
+          echo "JAVA_HOME=$JAVA_HOME ANDROID_HOME=$ANDROID_HOME ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          printf '{"jdkPath":"%s","androidSdkPath":"%s"}' "$JAVA_HOME" "${ANDROID_HOME:-$ANDROID_SDK_ROOT}" > ~/.bubblewrap/config.json
+          cat ~/.bubblewrap/config.json
       - name: keystore
         run: keytool -genkeypair -v -keystore twa/android.keystore -alias 7save -keyalg RSA -keysize 2048 -validity 10000 -storepass Save7pass2026 -keypass Save7pass2026 -dname "CN=7 Save, O=7 Save, C=EG"
       - name: build apk
