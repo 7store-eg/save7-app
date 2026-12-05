@@ -273,7 +273,9 @@ def _adm(k):
     if ADMIN and _sec.compare_digest(k, ADMIN):
         return True
     try:
-        dk = _settings().get("admin_key") or ""
+        with _db() as c:
+            _r = c.execute("select value from settings where key='admin_key'").fetchone()
+        dk = (_r[0] if _r else "") or ""
     except Exception:
         dk = ""
     return bool(dk) and _sec.compare_digest(k, dk)
