@@ -270,15 +270,16 @@ async def _admin_guard(request: _Req, call_next):
 def _adm(k):
     if not k:
         return False
-    if ADMIN and _sec.compare_digest(k, ADMIN):
-        return True
+
     try:
         with _db() as c:
             _r = c.execute("select value from settings where key='admin_key'").fetchone()
         dk = (_r[0] if _r else "") or ""
     except Exception:
         dk = ""
-    return bool(dk) and _sec.compare_digest(k, dk)
+    if dk:
+        return _sec.compare_digest(k, dk)
+    return bool(ADMIN) and _sec.compare_digest(k, ADMIN)
 
 @app.get("/api/admin/overview")
 def a_overview(x_admin_key: str = Header(default="")):
