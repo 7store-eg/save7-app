@@ -230,13 +230,14 @@ def admin_users(x_admin_key: str = Header(default="")):
 @app.get("/api/health")
 def health():
     ok = False
+    err = ""
     try:
         with _db() as c:
             c.execute("select 1")
             ok = c.fetchone() is not None
-    except Exception:
-        ok = False
-    return {"db": ok, "admin_key": bool(ADMIN), "free_limit": FREE_LIMIT}
+    except Exception as e:
+        err = (type(e).__name__ + ": " + str(e))[:220]
+    return {"db": ok, "admin_key": bool(ADMIN), "free_limit": FREE_LIMIT, "err": err}
 
 import base64
 FILES={}
