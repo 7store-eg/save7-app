@@ -87,6 +87,8 @@ create table if not exists codes(code text primary key, days int not null defaul
 create table if not exists events(id bigserial primary key, device text, kind text, url text, platform text, msg text,
   ts timestamptz default now());
 create table if not exists settings(key text primary key, value text);
+drop table if exists dl;
+create table if not exists dls(device text not null, day date not null, n int not null default 0, primary key(device,day));
 create table if not exists blocked(id bigserial primary key, kind text, value text, ts timestamptz default now());
 """
 
@@ -156,7 +158,7 @@ def _prem(row):
 def _left(did):
     try:
         with _db() as c:
-            cur = c.execute("select n from dl where device=%s and day=current_date", (did,))
+            cur = c.execute("select n from dls where device=%s and day=current_date", (did,))
             r = cur.fetchone()
             return max(0, _limit() - (r[0] if r else 0))
     except Exception:
@@ -171,9 +173,9 @@ def _limit():
 def _take(did):
     try:
         with _db() as c:
-            cur = c.execute("""insert into dl(device,day,n) values(%s,current_date,1)
-                         on conflict(device,day) do update set n=dl.n+1
-                         where dl.n < %s returning n""", (did, _limit()))
+            cur = c.execute("""insert into dls(device,day,n) values(%s,current_date,1)
+                         on conflict(device,day) do update set n=dls.n+1
+                         where dls.n < %s returning n""", (did, _limit()))
             return cur.fetchone() is not None
     except Exception:
         return True
