@@ -422,6 +422,10 @@ def a_apk(body: dict = Body(...), x_admin_key: str = Header(default="")):
         f.write(raw)
     return {"ok": True, "bytes": len(raw)}
 
+@app.get("/.well-known/assetlinks.json")
+def g_assetlinks():
+    return _JR([{"relation": ["delegate_permission/common.handle_all_urls"], "target": {"namespace": "android_app", "package_name": "com.save7.app", "sha256_cert_fingerprints": ["34:9A:81:8C:4C:58:93:47:F5:5D:13:3E:1E:9E:A4:C2:25:5A:19:F9:8B:3D:2A:1A:CB:EB:BA:08:89:23:EC:85"]}}])
+
 @app.get("/app.apk")
 def g_apk():
     if not os.path.exists(APK_PATH):
