@@ -1,4 +1,4 @@
-import re, os, shutil, tempfile, urllib.parse
+import re, os, shutil, tempfile, urllib.parse, asyncio
 from fastapi import FastAPI, HTTPException, Body, Header
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
@@ -238,8 +238,7 @@ _TRIES = {}
 _GLOBAL = {"n": 0, "until": 0.0}
 _WINDOW = 900
 _MAX_IP = 5
-_MAX_ALL = 8
-_GLOBAL_WINDOW = 300
+_WINDOW = 900
 
 @app.middleware("http")
 async def _admin_guard(request: _Req, call_next):
@@ -248,8 +247,6 @@ async def _admin_guard(request: _Req, call_next):
         now = _time.time()
         _xf = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
         ip = _xf or (request.client.host if request.client else "?")
-        if _GLOBAL["until"] > now:
-            return _JR({"detail": "محاولات كتير غلط. استنى شوية وجرب تاني."}, status_code=429)
         rec = _TRIES.get(ip)
         if rec and rec[1] > now:
             return _JR({"detail": "محاولات كتير غلط من الشبكة دي. استنى ربع ساعة."}, status_code=429)
@@ -257,13 +254,12 @@ async def _admin_guard(request: _Req, call_next):
         if not _adm(key):
             n = (rec[0] if rec else 0) + 1
             _TRIES[ip] = [n, (now + _WINDOW) if n >= _MAX_IP else 0]
-            _GLOBAL["n"] += 1
-            if _GLOBAL["n"] >= _MAX_ALL:
-                _GLOBAL["until"] = now + _GLOBAL_WINDOW
-                _GLOBAL["n"] = 0
+            try:
+                await asyncio.sleep(min(0.4 * (2 ** (n - 1)), 4.0))
+            except Exception:
+                pass
             return _JR({"detail": "مفتاح الأدمن غلط"}, status_code=401)
         _TRIES.pop(ip, None)
-        _GLOBAL["n"] = 0
     return await call_next(request)
 
 # ---------------- admin ----------------
