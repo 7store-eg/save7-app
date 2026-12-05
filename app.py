@@ -238,16 +238,18 @@ _TRIES = {}
 _GLOBAL = {"n": 0, "until": 0.0}
 _WINDOW = 900
 _MAX_IP = 5
-_MAX_ALL = 15
+_MAX_ALL = 8
+_GLOBAL_WINDOW = 300
 
 @app.middleware("http")
 async def _admin_guard(request: _Req, call_next):
     path = request.url.path
     if path.startswith("/api/admin"):
         now = _time.time()
-        ip = request.client.host if request.client else "?"
+        _xf = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+        ip = _xf or (request.client.host if request.client else "?")
         if _GLOBAL["until"] > now:
-            return _JR({"detail": "محاولات كتير غلط. استنى ربع ساعة وجرب تاني."}, status_code=429)
+            return _JR({"detail": "محاولات كتير غلط. استنى شوية وجرب تاني."}, status_code=429)
         rec = _TRIES.get(ip)
         if rec and rec[1] > now:
             return _JR({"detail": "محاولات كتير غلط من الشبكة دي. استنى ربع ساعة."}, status_code=429)
@@ -257,7 +259,7 @@ async def _admin_guard(request: _Req, call_next):
             _TRIES[ip] = [n, (now + _WINDOW) if n >= _MAX_IP else 0]
             _GLOBAL["n"] += 1
             if _GLOBAL["n"] >= _MAX_ALL:
-                _GLOBAL["until"] = now + _WINDOW
+                _GLOBAL["until"] = now + _GLOBAL_WINDOW
                 _GLOBAL["n"] = 0
             return _JR({"detail": "مفتاح الأدمن غلط"}, status_code=401)
         _TRIES.pop(ip, None)
