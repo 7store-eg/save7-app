@@ -228,6 +228,42 @@ def log(body: dict = Body(...)):
          (body.get("url") or ""), _plat(body.get("url") or ""), (body.get("msg") or ""))
     return {"ok": True}
 
+
+# ---------------- admin brute-force guard ----------------
+import time as _time
+from fastapi import Request as _Req
+from fastapi.responses import JSONResponse as _JR
+
+_TRIES = {}
+_GLOBAL = {"n": 0, "until": 0.0}
+_WINDOW = 900
+_MAX_IP = 5
+_MAX_ALL = 15
+
+@app.middleware("http")
+async def _admin_guard(request: _Req, call_next):
+    path = request.url.path
+    if path.startswith("/api/admin"):
+        now = _time.time()
+        ip = request.client.host if request.client else "?"
+        if _GLOBAL["until"] > now:
+            return _JR({"detail": "محاولات كتير غلط. استنى ربع ساعة وجرب تاني."}, status_code=429)
+        rec = _TRIES.get(ip)
+        if rec and rec[1] > now:
+            return _JR({"detail": "محاولات كتير غلط من الشبكة دي. استنى ربع ساعة."}, status_code=429)
+        key = request.headers.get("x-admin-key", "")
+        if not _adm(key):
+            n = (rec[0] if rec else 0) + 1
+            _TRIES[ip] = [n, (now + _WINDOW) if n >= _MAX_IP else 0]
+            _GLOBAL["n"] += 1
+            if _GLOBAL["n"] >= _MAX_ALL:
+                _GLOBAL["until"] = now + _WINDOW
+                _GLOBAL["n"] = 0
+            return _JR({"detail": "مفتاح الأدمن غلط"}, status_code=401)
+        _TRIES.pop(ip, None)
+        _GLOBAL["n"] = 0
+    return await call_next(request)
+
 # ---------------- admin ----------------
 def _adm(k):
     return bool(ADMIN) and bool(k) and _sec.compare_digest(k, ADMIN)
