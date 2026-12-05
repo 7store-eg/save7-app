@@ -1,20 +1,29 @@
 name: apk
-on:
-  workflow_dispatch:
+on: workflow_dispatch
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
+        with: { node-version: '20' }
       - uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '17'
-      - name: install bubblewrap
+        with: { distribution: temurin, java-version: '17' }
+      - name: android sdk
+        run: |
+          export SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          SM="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SM" --licenses >/dev/null 2>&1 || true
+          "$SM" --install "platform-tools" "platforms;android-34" "build-tools;36.1.0"
+          mkdir -p "$SDK/bin"
+          printf '#!/bin/sh\nexec "%s" "$@"\n' "$SM" > "$SDK/bin/sdkmanager"
+          chmod +x "$SDK/bin/sdkmanager"
+          mkdir -p ~/.bubblewrap
+          printf '{"jdkPath":"%s","androidSdkPath":"%s"}' "$JAVA_HOME" "$SDK" > ~/.bubblewrap/config.json
+      - name: bubblewrap
         run: npm i -g @bubblewrap/cli
-      - name: write twa manifest
+      - name: manifest
         run: |
           mkdir -p twa
           cat > twa/twa-manifest.json <<'JSON'
@@ -25,11 +34,7 @@ jobs:
             "launcherName": "7 Save",
             "display": "standalone",
             "themeColor": "#0d1a33",
-            "themeColorDark": "#000000",
             "navigationColor": "#0d1a33",
-            "navigationColorDark": "#000000",
-            "navigationDividerColor": "#0d1a33",
-            "navigationDividerColorDark": "#000000",
             "backgroundColor": "#0d1a33",
             "enableNotifications": false,
             "startUrl": "/",
@@ -38,6 +43,7 @@ jobs:
             "appVersion": "1.0.0",
             "appVersionCode": 1,
             "shortcuts": [],
+            "splashScreenFadeOutDuration": 300,
             "generatorApp": "bubblewrap-cli",
             "webManifestUrl": "https://save7.onrender.com/manifest.json",
             "fallbackType": "customtabs",
@@ -47,7 +53,7 @@ jobs:
             "isChromeOSOnly": false,
             "isMetaQuest": false,
             "fullScopeUrl": "https://save7.onrender.com/",
-            "minSdkVersion": 21,
+            "minSdkVersion": 24,
             "orientation": "default",
             "fingerprints": [],
             "additionalTrustedOrigins": [],
@@ -55,34 +61,24 @@ jobs:
             "signingKey": { "path": "./android.keystore", "alias": "7save" }
           }
           JSON
-      - uses: android-actions/setup-android@v3
-      - name: android sdk
-        run: |
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" || true
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          ls "$ANDROID_HOME"
-          ls "$ANDROID_HOME/platforms" || true
-          ls "$ANDROID_HOME/build-tools" || true
-          mkdir -p ~/.bubblewrap
-          printf '{"jdkPath":"%s","androidSdkPath":"%s"}' "$JAVA_HOME" "$ANDROID_HOME" > ~/.bubblewrap/config.json
-          cat ~/.bubblewrap/config.json
       - name: keystore
-        run: keytool -genkeypair -v -keystore twa/android.keystore -alias 7save -keyalg RSA -keysize 2048 -validity 10000 -storepass Save7pass2026 -keypass Save7pass2026 -dname "CN=7 Save, O=7 Save, C=EG"
-      - name: build apk
         env:
-          BUBBLEWRAP_KEYSTORE_PASSWORD: Save7pass2026
-          BUBBLEWRAP_KEY_PASSWORD: Save7pass2026
+          KS_B64: ${{ secrets.KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASS }}
+        run: |
+          PASS="${KS_PASS:-Save7pass2026}"
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > twa/android.keystore
+          else
+            keytool -genkeypair -keystore twa/android.keystore -alias 7save -keyalg RSA -keysize 2048 -validity 10000 -storepass "$PASS" -keypass "$PASS" -dname "CN=7 Save, O=7 Save, C=EG"
+          fi
+          echo "KEYPASS=$PASS" >> "$GITHUB_ENV"
+      - name: build apk
         run: |
           cd twa
-          yes | bubblewrap build --skipPwaValidation --signingKeyPath=./android.keystore --signingKeyAlias=7save || bubblewrap build --skipPwaValidation
-          ls -la
-      - name: publish to site
-        run: |
-          APK=$(ls twa/*signed*.apk twa/*.apk 2>/dev/null | head -1)
-          echo "APK=$APK"
-          base64 -w0 "$APK" > /tmp/a.b64
-          printf '{"b64":"%s"}' "$(cat /tmp/a.b64)" > /tmp/a.json
-          curl -sS -X POST https://save7.onrender.com/api/admin/apk -H 'Content-Type: application/json' -H 'X-Admin-Key: 77770' --data-binary @/tmp/a.json
+          printf 'Y\n' | bubblewrap update --skipVersionUpgrade
+          BUBBLEWRAP_KEYSTORE_PASSWORD="$KEYPASS" BUBBLEWRAP_KEY_PASSWORD="$KEYPASS" bubblewrap build --skipPwaValidation
+          ls -la *.apk
       - uses: actions/upload-artifact@v4
         with:
           name: 7save-apk
