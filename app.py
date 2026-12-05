@@ -108,8 +108,8 @@ def _settings():
     out = dict(_DEFAULTS)
     try:
         with _db() as c:
-            c.execute("select key,value from settings")
-            for k, v in c.fetchall():
+            cur = c.execute("select key,value from settings")
+            for k, v in cur.fetchall():
                 if k in out:
                     out[k] = v or ""
     except Exception:
@@ -119,7 +119,7 @@ def _settings():
 def _log(dev, kind, url="", platform="", msg=""):
     try:
         with _db() as c:
-            c.execute("insert into events(device,kind,url,platform,msg) values(%s,%s,%s,%s,%s)",
+            cur = c.execute("insert into events(device,kind,url,platform,msg) values(%s,%s,%s,%s,%s)",
                       (dev, kind, url[:500], platform[:40], msg[:400]))
     except Exception:
         pass
@@ -139,10 +139,10 @@ def _dev(did, ua=""):
     did = did.strip()[:64]
     try:
         with _db() as c:
-            c.execute("""insert into devices(id,ua) values(%s,%s)
+            cur = c.execute("""insert into devices(id,ua) values(%s,%s)
                          on conflict(id) do update set last_seen=now(), ua=coalesce(nullif(devices.ua,''), excluded.ua)
                          returning id,plan,until,blocked,created""", (did, (ua or "")[:300]))
-            return c.fetchone()
+            return cur.fetchone()
     except Exception:
         return None
 
@@ -157,8 +157,8 @@ def _prem(row):
 def _left(did):
     try:
         with _db() as c:
-            c.execute("select n from dl where device=%s and day=current_date", (did,))
-            r = c.fetchone()
+            cur = c.execute("select n from dl where device=%s and day=current_date", (did,))
+            r = cur.fetchone()
             return max(0, _limit() - (r[0] if r else 0))
     except Exception:
         return _limit()
@@ -172,10 +172,10 @@ def _limit():
 def _take(did):
     try:
         with _db() as c:
-            c.execute("""insert into dl(device,day,n) values(%s,current_date,1)
+            cur = c.execute("""insert into dl(device,day,n) values(%s,current_date,1)
                          on conflict(device,day) do update set n=dl.n+1
                          where dl.n < %s returning n""", (did, _limit()))
-            return c.fetchone() is not None
+            return cur.fetchone() is not None
     except Exception:
         return True
 
@@ -202,18 +202,18 @@ def activate(body: dict = Body(...)):
         raise HTTPException(400, "الكود مش تمام")
     try:
         with _db() as c:
-            c.execute("select days, used_by from codes where code=%s", (code,))
-            r = c.fetchone()
+            cur = c.execute("select days, used_by from codes where code=%s", (code,))
+            r = cur.fetchone()
             if not r:
                 raise HTTPException(404, "الكود ده مش موجود، راجع اللي بعتهولك")
             if r[1] and r[1] != dev:
                 raise HTTPException(409, "الكود ده مستخدم على جهاز تاني")
-            c.execute("update codes set used_by=%s, used_at=coalesce(used_at, now()) where code=%s", (dev, code))
-            c.execute("""insert into devices(id) values(%s) on conflict(id) do nothing""", (dev,))
-            c.execute("""update devices set plan='premium',
+            cur = c.execute("update codes set used_by=%s, used_at=coalesce(used_at, now()) where code=%s", (dev, code))
+            cur = c.execute("""insert into devices(id) values(%s) on conflict(id) do nothing""", (dev,))
+            cur = c.execute("""update devices set plan='premium',
                          until=greatest(coalesce(until, now()), now()) + make_interval(days=>%s)
                          where id=%s returning until""", (r[0], dev))
-            until = c.fetchone()[0]
+            until = cur.fetchone()[0]
     except HTTPException:
         raise
     except Exception:
@@ -237,14 +237,14 @@ def a_overview(x_admin_key: str = Header(default="")):
         raise HTTPException(401, "مفتاح الأدمن غلط")
     out = {}
     with _db() as c:
-        c.execute("select count(*) from devices"); out["devices"] = c.fetchone()[0]
-        c.execute("select count(*) from devices where plan='premium' and (until is null or until>now())"); out["premium"] = c.fetchone()[0]
-        c.execute("select count(*) from devices where blocked"); out["blocked"] = c.fetchone()[0]
-        c.execute("select count(*) from codes where used_by is null"); out["codes_free"] = c.fetchone()[0]
-        c.execute("select count(*) from events where kind='download' and ts>current_date"); out["dl_today"] = c.fetchone()[0]
-        c.execute("select count(*) from events where kind='download' and ts>now()-interval '7 days'"); out["dl_week"] = c.fetchone()[0]
-        c.execute("select count(*) from events where kind in ('error','fail') and ts>now()-interval '24 hours'"); out["err_24h"] = c.fetchone()[0]
-        c.execute("select count(*) from devices where last_seen>now()-interval '24 hours'"); out["active_24h"] = c.fetchone()[0]
+        cur = c.execute("select count(*) from devices"); out["devices"] = cur.fetchone()[0]
+        cur = c.execute("select count(*) from devices where plan='premium' and (until is null or until>now())"); out["premium"] = cur.fetchone()[0]
+        cur = c.execute("select count(*) from devices where blocked"); out["blocked"] = cur.fetchone()[0]
+        cur = c.execute("select count(*) from codes where used_by is null"); out["codes_free"] = cur.fetchone()[0]
+        cur = c.execute("select count(*) from events where kind='download' and ts>current_date"); out["dl_today"] = cur.fetchone()[0]
+        cur = c.execute("select count(*) from events where kind='download' and ts>now()-interval '7 days'"); out["dl_week"] = cur.fetchone()[0]
+        cur = c.execute("select count(*) from events where kind in ('error','fail') and ts>now()-interval '24 hours'"); out["err_24h"] = cur.fetchone()[0]
+        cur = c.execute("select count(*) from devices where last_seen>now()-interval '24 hours'"); out["active_24h"] = cur.fetchone()[0]
     return out
 
 @app.get("/api/admin/devices")
@@ -253,14 +253,14 @@ def a_devices(q: str = "", x_admin_key: str = Header(default="")):
         raise HTTPException(401, "مفتاح الأدمن غلط")
     with _db() as c:
         if q:
-            c.execute("""select d.id,d.plan,d.until,d.created,d.last_seen,d.blocked,
+            cur = c.execute("""select d.id,d.plan,d.until,d.created,d.last_seen,d.blocked,
                          (select count(*) from events e where e.device=d.id and e.kind='download') dl
                          from devices d where d.id ilike %s order by d.last_seen desc limit 200""", ("%" + q + "%",))
         else:
-            c.execute("""select d.id,d.plan,d.until,d.created,d.last_seen,d.blocked,
+            cur = c.execute("""select d.id,d.plan,d.until,d.created,d.last_seen,d.blocked,
                          (select count(*) from events e where e.device=d.id and e.kind='download') dl
                          from devices d order by d.last_seen desc limit 200""")
-        rows = c.fetchall()
+        rows = cur.fetchall()
     return {"devices": [{"id": r[0], "plan": r[1], "until": r[2].isoformat() if r[2] else None,
                          "created": r[3].isoformat() if r[3] else None, "last_seen": r[4].isoformat() if r[4] else None,
                          "blocked": r[5], "downloads": r[6]} for r in rows]}
@@ -273,14 +273,14 @@ def a_device(body: dict = Body(...), x_admin_key: str = Header(default="")):
     act = body.get("action")
     with _db() as c:
         if act == "stop":
-            c.execute("update devices set plan='free', until=null where id=%s", (dev,))
+            cur = c.execute("update devices set plan='free', until=null where id=%s", (dev,))
         elif act == "grant":
             days = int(body.get("days") or 30)
-            c.execute("update devices set plan='premium', until=greatest(coalesce(until,now()),now())+make_interval(days=>%s) where id=%s", (days, dev))
+            cur = c.execute("update devices set plan='premium', until=greatest(coalesce(until,now()),now())+make_interval(days=>%s) where id=%s", (days, dev))
         elif act == "block":
-            c.execute("update devices set blocked=%s where id=%s", (bool(body.get("on")), dev))
+            cur = c.execute("update devices set blocked=%s where id=%s", (bool(body.get("on")), dev))
         elif act == "delete":
-            c.execute("delete from devices where id=%s", (dev,))
+            cur = c.execute("delete from devices where id=%s", (dev,))
         else:
             raise HTTPException(400, "action غير معروف")
     return {"ok": True}
@@ -290,8 +290,8 @@ def a_codes(x_admin_key: str = Header(default="")):
     if not _adm(x_admin_key):
         raise HTTPException(401, "مفتاح الأدمن غلط")
     with _db() as c:
-        c.execute("select code,days,created,used_by,used_at,note from codes order by created desc limit 300")
-        rows = c.fetchall()
+        cur = c.execute("select code,days,created,used_by,used_at,note from codes order by created desc limit 300")
+        rows = cur.fetchall()
     return {"codes": [{"code": r[0], "days": r[1], "created": r[2].isoformat() if r[2] else None,
                        "used_by": r[3], "used_at": r[4].isoformat() if r[4] else None, "note": r[5]} for r in rows]}
 
@@ -309,7 +309,7 @@ def a_new_codes(body: dict = Body(...), x_admin_key: str = Header(default="")):
             for _try in range(6):
                 code = "S7-" + "".join(_sec.choice(alphabet) for _ in range(4)) + "-" + "".join(_sec.choice(alphabet) for _ in range(4))
                 try:
-                    c.execute("insert into codes(code,days,note) values(%s,%s,%s)", (code, days, note))
+                    cur = c.execute("insert into codes(code,days,note) values(%s,%s,%s)", (code, days, note))
                     made.append(code)
                     break
                 except Exception:
@@ -321,7 +321,7 @@ def a_code_del(body: dict = Body(...), x_admin_key: str = Header(default="")):
     if not _adm(x_admin_key):
         raise HTTPException(401, "مفتاح الأدمن غلط")
     with _db() as c:
-        c.execute("delete from codes where code=%s", ((body.get("code") or "").strip().upper(),))
+        cur = c.execute("delete from codes where code=%s", ((body.get("code") or "").strip().upper(),))
     return {"ok": True}
 
 @app.get("/api/admin/stats")
@@ -330,17 +330,17 @@ def a_stats(days: int = 14, x_admin_key: str = Header(default="")):
         raise HTTPException(401, "مفتاح الأدمن غلط")
     days = max(1, min(90, days))
     with _db() as c:
-        c.execute("""select to_char(d::date,'YYYY-MM-DD'), count(e.id) from generate_series(current_date-(%s::int-1), current_date, interval '1 day') d
+        cur = c.execute("""select to_char(d::date,'YYYY-MM-DD'), count(e.id) from generate_series(current_date-(%s::int-1), current_date, interval '1 day') d
                      left join events e on e.ts::date=d::date and e.kind='download' group by 1 order by 1""", (days,))
-        by_day = [{"day": r[0], "n": r[1]} for r in c.fetchall()]
-        c.execute("""select coalesce(platform,'other'), count(*) from events where kind='download'
+        by_day = [{"day": r[0], "n": r[1]} for r in cur.fetchall()]
+        cur = c.execute("""select coalesce(platform,'other'), count(*) from events where kind='download'
                      and ts>current_date-(%s::int-1) group by 1 order by 2 desc limit 12""", (days,))
-        by_plat = [{"platform": r[0], "n": r[1]} for r in c.fetchall()]
-        c.execute("""select coalesce(url,''), count(*) from events where kind='download'
+        by_plat = [{"platform": r[0], "n": r[1]} for r in cur.fetchall()]
+        cur = c.execute("""select coalesce(url,''), count(*) from events where kind='download'
                      and ts>current_date-(%s::int-1) group by 1 order by 2 desc limit 15""", (days,))
-        top = [{"url": r[0], "n": r[1]} for r in c.fetchall()]
-        c.execute("""select kind,count(*) from events where kind<>'download' and ts>now()-interval '7 days' group by 1 order by 2 desc""")
-        kinds = [{"kind": r[0], "n": r[1]} for r in c.fetchall()]
+        top = [{"url": r[0], "n": r[1]} for r in cur.fetchall()]
+        cur = c.execute("""select kind,count(*) from events where kind<>'download' and ts>now()-interval '7 days' group by 1 order by 2 desc""")
+        kinds = [{"kind": r[0], "n": r[1]} for r in cur.fetchall()]
     return {"by_day": by_day, "by_platform": by_plat, "top_links": top, "kinds": kinds}
 
 @app.get("/api/admin/events")
@@ -350,10 +350,10 @@ def a_events(kind: str = "", limit: int = 100, x_admin_key: str = Header(default
     limit = max(1, min(300, limit))
     with _db() as c:
         if kind:
-            c.execute("select ts,device,kind,platform,url,msg from events where kind=%s order by ts desc limit %s", (kind, limit))
+            cur = c.execute("select ts,device,kind,platform,url,msg from events where kind=%s order by ts desc limit %s", (kind, limit))
         else:
-            c.execute("select ts,device,kind,platform,url,msg from events order by ts desc limit %s", (limit,))
-        rows = c.fetchall()
+            cur = c.execute("select ts,device,kind,platform,url,msg from events order by ts desc limit %s", (limit,))
+        rows = cur.fetchall()
     return {"events": [{"ts": r[0].isoformat(), "device": r[1], "kind": r[2], "platform": r[3], "url": r[4], "msg": r[5]} for r in rows]}
 
 @app.get("/api/admin/settings")
@@ -369,7 +369,7 @@ def a_set_settings(body: dict = Body(...), x_admin_key: str = Header(default="")
     with _db() as c:
         for k in _DEFAULTS:
             if k in body:
-                c.execute("insert into settings(key,value) values(%s,%s) on conflict(key) do update set value=excluded.value",
+                cur = c.execute("insert into settings(key,value) values(%s,%s) on conflict(key) do update set value=excluded.value",
                           (k, str(body[k])[:400]))
     return _settings()
 
@@ -379,8 +379,8 @@ def health():
     err = ""
     try:
         with _db() as c:
-            c.execute("select 1")
-            ok = c.fetchone() is not None
+            cur = c.execute("select 1")
+            ok = cur.fetchone() is not None
     except Exception as e:
         err = (type(e).__name__ + ": " + str(e))[:220]
     return {"db": ok, "admin_key": bool(ADMIN), "free_limit": FREE_LIMIT, "err": err}
